@@ -1,0 +1,1431 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Lpecolia Pizzería</title>
+    
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://unpkg.com/@phosphor-icons/web"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght=400;500;600;700&family=Playfair+Display:ital,wght=1,700&display=swap" rel="stylesheet">
+    
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+    
+    <style>
+        body { font-family: 'Inter', sans-serif; }
+        .font-serif { font-family: 'Playfair Display', serif; }
+        .hide-scrollbar::-webkit-scrollbar { display: none; }
+        .hide-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+        
+        @keyframes fadeInUp { from { opacity: 0; transform: translateY(20px); } to { opacity: 1; transform: translateY(0); } }
+        @keyframes fadeInDown { from { opacity: 0; transform: translate(-50%, -20px); } to { opacity: 1; transform: translate(-50%, 0); } }
+        .animate-fade-in-up { animation: fadeInUp 0.3s ease-out forwards; }
+        .animate-fade-in-down { animation: fadeInDown 0.3s ease-out forwards; }
+        
+        #app-container {
+            max-width: 450px;
+            margin: 0 auto;
+            background-color: white;
+            height: 100vh;
+            display: flex;
+            flex-direction: column;
+            position: relative;
+            box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.25);
+            overflow: hidden;
+        }
+
+        /* Ajustes de Z-index para el mapa */
+        .leaflet-container { z-index: 10 !important; }
+        
+        /* Estilos base para tarjetas seleccionables (Aunque ahora controladas más por JS en el carrito unificado) */
+        .selection-card { transition: all 0.2s ease; cursor: pointer; }
+    </style>
+</head>
+<body class="bg-gray-900 m-0 p-0">
+    <div id="app-container">
+        
+        <div id="home-view" class="view-section flex-1 overflow-y-auto pb-24 bg-[#fcfaf8]">
+            <div class="flex justify-between items-center p-4 pt-6">
+                <div class="flex items-center gap-3">
+                    <div class="w-10 h-10 bg-[#9b111e] rounded-full flex items-center justify-center text-white font-serif italic text-xl border-2 border-[#f5c518]">Lp</div>
+                    <div>
+                        <h1 class="text-2xl font-bold text-[#9b111e] leading-tight">Lpecolia</h1>
+                        <div class="flex items-center text-xs text-gray-500 tracking-widest uppercase">
+                            <span class="w-4 border-t border-[#9b111e] mr-1"></span>
+                            PIZZAS
+                            <span class="w-4 border-t border-[#9b111e] ml-1"></span>
+                        </div>
+                    </div>
+                </div>
+                <div class="flex items-center gap-3">
+                    <div class="flex items-center text-sm font-medium">
+                        <i class="ph ph-map-pin mr-1"></i> Baigorria 824
+                    </div>
+                    <button onclick="openAuthModal()" class="w-8 h-8 rounded-full border border-gray-300 flex items-center justify-center hover:bg-gray-100 transition relative">
+                        <i class="ph ph-user"></i>
+                        <span id="auth-status-dot" class="absolute top-0 right-0 w-2.5 h-2.5 bg-red-500 rounded-full border border-white"></span>
+                    </button>
+                </div>
+            </div>
+            <div class="px-4">
+                <div class="bg-gradient-to-br from-[#b31b1b] to-[#7a0d0d] rounded-2xl p-5 text-white relative overflow-hidden shadow-lg min-h-[170px] flex flex-col justify-center">
+                    <div class="absolute -right-6 -bottom-6 text-[#ffffff20] text-9xl font-serif italic font-bold select-none pointer-events-none">Lp</div>
+                    <div id="points-card-inner" class="relative z-10">
+                        <p class="text-xs text-center opacity-80">Iniciando Club Lpecolia...</p>
+                    </div>
+                </div>
+            </div>
+            <div class="mt-6 pl-4">
+                <h3 class="text-md font-bold flex items-center gap-2 mb-3">
+                    <i class="ph-fill ph-star text-[#f5c518] text-lg"></i> Tus beneficios del Club
+                </h3>
+                <div id="benefits-container" class="flex overflow-x-auto gap-4 pb-4 pr-4 snap-x hide-scrollbar">
+                    <p class="text-xs text-gray-400 italic py-2">Sincronizando premios del Club...</p>
+                </div>
+            </div>
+            
+            <div class="px-4 mt-2">
+                <div id="coupon-list-container" class="flex flex-col gap-3 hidden">
+                </div>
+                <div id="coupon-empty-box" class="text-center p-4 text-xs text-gray-400 italic bg-gray-50 rounded-xl border border-dashed border-gray-200">
+                    No hay cupones activos para ti en este momento
+                </div>
+            </div>
+            
+            <div class="mt-6 px-4">
+                <div class="flex justify-between items-end mb-3">
+                    <h3 id="ui-menu-title" class="text-md font-bold flex items-center gap-2">
+                    </h3>
+                    <button onclick="changeView('cart')" class="text-sm text-[#9b111e] font-medium flex items-center">
+                        Ver carrito <i class="ph ph-caret-right"></i>
+                    </button>
+                </div>
+                
+                <div id="menu-container" class="grid grid-cols-1 gap-3">
+                    <p class="text-center py-10 text-gray-400 text-sm">Cargando pizzas deliciosas...</p>
+                </div>
+            </div>
+        </div>
+
+        <div id="cart-view" class="view-section hidden flex-1 flex flex-col bg-gray-50 relative">
+            <div class="sticky top-0 z-40 bg-white border-b border-gray-100 px-4 py-4 flex items-center shadow-sm">
+                <button onclick="changeView('home')" class="p-2 -ml-2 rounded-full hover:bg-gray-100 text-gray-700 transition-colors">
+                    <i class="ph ph-arrow-left text-2xl"></i>
+                </button>
+                <h2 class="text-lg font-bold ml-2 text-gray-800">Finalizar Pedido</h2>
+            </div>
+
+            <div class="p-4 space-y-4 w-full overflow-y-auto pb-48 flex-1">
+                
+                <div id="empty-cart-msg" class="text-center text-gray-400 py-16 hidden">
+                    <i class="ph ph-shopping-cart text-6xl mx-auto mb-4 opacity-30 block"></i>
+                    <p class="font-medium text-lg text-gray-500">Tu carrito está vacío</p>
+                    <button onclick="changeView('home')" class="mt-4 text-[#9b111e] font-bold bg-[#9b111e]/10 py-2 px-6 rounded-full">Ir al menú</button>
+                </div>
+
+                <div id="cart-content-container" class="bg-white rounded-2xl shadow-sm border border-gray-100 p-4 hidden">
+                    <h3 class="text-sm font-bold text-gray-800 uppercase tracking-wider mb-2 flex items-center gap-2">
+                        <i class="ph ph-shopping-cart text-[#9b111e]"></i> Tu Orden
+                    </h3>
+                    <div id="cart-items" class="space-y-1">
+                        </div>
+                </div>
+
+                <div id="client-data-section" class="bg-white rounded-2xl shadow-sm border border-gray-100 p-4 hidden">
+                    <h3 class="text-sm font-bold text-gray-800 uppercase tracking-wider mb-4 flex items-center gap-2">
+                        <i class="ph ph-user text-[#9b111e]"></i> Tus Datos
+                    </h3>
+                    <div class="space-y-3">
+                        <div class="relative">
+                            <i class="ph ph-identification-card text-gray-400 absolute left-3 top-1/2 -translate-y-1/2 text-lg"></i>
+                            <input type="text" id="client-name" class="w-full bg-gray-50 border border-gray-200 rounded-xl py-3 pl-10 pr-3 text-sm focus:bg-white focus:outline-none focus:border-[#9b111e] focus:ring-1 focus:ring-[#9b111e] transition-all" placeholder="Tu nombre completo" required>
+                        </div>
+                        <div class="relative">
+                            <i class="ph ph-whatsapp-logo text-green-500 absolute left-3 top-1/2 -translate-y-1/2 text-lg"></i>
+                            <input type="tel" id="client-whatsapp" class="w-full bg-gray-50 border border-gray-200 rounded-xl py-3 pl-10 pr-3 text-sm focus:bg-white focus:outline-none focus:border-green-500 focus:ring-1 focus:ring-green-500 transition-all" placeholder="Tu número de WhatsApp" required>
+                        </div>
+                        <p class="text-[10px] text-gray-400">Te enviaremos el estado de tu pedido a este número.</p>
+                    </div>
+                </div>
+
+                <div id="delivery-section" class="bg-white rounded-2xl shadow-sm border border-gray-100 p-4 hidden">
+                    <h3 class="text-sm font-bold text-gray-800 uppercase tracking-wider mb-4 flex items-center gap-2">
+                        <i class="ph ph-map-pin text-[#9b111e]"></i> Método de Entrega
+                    </h3>
+                    
+                    <div class="grid grid-cols-2 gap-3 mb-4 p-1 bg-gray-100 rounded-xl">
+                        <button id="btn-domicilio" type="button" onclick="setDeliveryType('domicilio')" class="py-2 px-4 rounded-lg font-bold text-sm transition-all shadow-sm bg-white text-gray-900">
+                            Delivery
+                        </button>
+                        <button id="btn-sucursal" type="button" onclick="setDeliveryType('recoger')" class="py-2 px-4 rounded-lg font-bold text-sm transition-all text-gray-500 hover:text-gray-900">
+                            Retiro local
+                        </button>
+                    </div>
+
+                    <div id="address-container" class="space-y-4 animate-fade-in-up">
+                        <div class="relative">
+                            <i class="ph ph-house-line text-gray-400 absolute left-3 top-3 text-lg"></i>
+                            <textarea id="client-address" rows="2" class="w-full bg-gray-50 border border-gray-200 rounded-xl py-3 pl-10 pr-3 text-sm focus:bg-white focus:outline-none focus:border-[#9b111e] focus:ring-1 focus:ring-[#9b111e] transition-all resize-none" placeholder="Dirección exacta (Calle, Número, Referencias...)"></textarea>
+                        </div>
+                        <button type="button" onclick="toggleMap()" class="w-full bg-blue-50 text-blue-600 border border-blue-100 py-2.5 rounded-xl hover:bg-blue-100 transition flex items-center justify-center gap-2 font-medium text-sm">
+                            <i class="ph ph-crosshair text-lg"></i> Fijar ubicación en el mapa
+                        </button>
+                        <div id="map-wrapper" class="hidden flex-col gap-2 transition-all mt-1 relative z-10">
+                            <div id="delivery-map" class="w-full h-48 rounded-xl border border-gray-300 shadow-inner"></div>
+                            <p class="text-[10px] text-gray-500 text-center flex items-center justify-center gap-1 bg-yellow-50 text-yellow-700 py-1 rounded-md">
+                                <i class="ph-fill ph-warning-circle"></i> Ajusta el marcador moviéndolo a tu casa
+                            </p>
+                        </div>
+                    </div>
+                </div>
+
+                <div id="payment-section" class="bg-white rounded-2xl shadow-sm border border-gray-100 p-4 hidden">
+                    <h3 class="text-sm font-bold text-gray-800 uppercase tracking-wider mb-4 flex items-center gap-2">
+                        <i class="ph ph-wallet text-[#9b111e]"></i> Método de Pago
+                    </h3>
+                    
+                    <div class="grid grid-cols-2 gap-3 mb-4">
+                        <button id="btn-efectivo" type="button" onclick="setPaymentMethod('efectivo')" class="flex flex-col items-center justify-center py-3 px-2 rounded-xl border-2 border-[#9b111e] bg-[#9b111e]/10 text-[#9b111e] transition-all">
+                            <i class="ph-fill ph-money text-2xl mb-1"></i>
+                            <span class="text-sm font-bold">Efectivo</span>
+                        </button>
+                        <button id="btn-transferencia" type="button" onclick="setPaymentMethod('tarjeta')" class="flex flex-col items-center justify-center py-3 px-2 rounded-xl border-2 border-gray-100 bg-white text-gray-500 hover:border-gray-200 transition-all">
+                            <i class="ph-fill ph-credit-card text-2xl mb-1"></i>
+                            <span class="text-sm font-bold">Transf / Tarjeta</span>
+                        </button>
+                    </div>
+
+                    <div id="cash-container" class="animate-fade-in-up">
+                        <label class="block text-xs font-medium text-gray-600 mb-1">¿Con cuánto vas a pagar?</label>
+                        <div class="relative">
+                            <span class="absolute left-4 top-1/2 -translate-y-1/2 text-gray-500 font-bold">$</span>
+                            <input type="number" id="cash-amount" oninput="calculateChange()" class="w-full bg-gray-50 border border-gray-200 rounded-xl py-3 pl-8 pr-3 text-sm focus:bg-white focus:outline-none focus:border-[#9b111e] focus:ring-1 focus:ring-[#9b111e] transition-all" placeholder="Ej. 20000">
+                        </div>
+                        <div id="change-message" class="bg-green-50 border border-green-100 text-green-700 text-xs font-medium p-2 rounded-lg mt-2 hidden items-center gap-2">
+                            <i class="ph-fill ph-check-circle text-green-500"></i> <span id="change-text"></span>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <div id="cart-sticky-footer" class="absolute bottom-0 left-0 right-0 w-full bg-white border-t border-gray-200 shadow-[0_-15px_30px_rgba(0,0,0,0.1)] p-4 pb-6 z-40 rounded-t-3xl hidden">
+                <div class="w-12 h-1 bg-gray-200 rounded-full mx-auto mb-3"></div>
+                <div class="w-full">
+                    <div class="flex justify-between items-center mb-1 text-sm">
+                        <span class="text-gray-500">Productos</span>
+                        <span id="cart-subtotal" class="font-medium text-gray-900">$0</span>
+                    </div>
+                    <div id="chk-delivery-row" class="flex justify-between items-center mb-1 text-sm">
+                        <span class="text-gray-500">Envío</span>
+                        <span id="chk-delivery-fee" class="font-medium text-gray-900">$0</span>
+                    </div>
+                    <div id="cart-discount-row" class="flex justify-between items-center mb-2 text-sm text-green-600 hidden">
+                        <span>Descuento (<span id="cart-discount-pct">0</span>%)</span>
+                        <span id="cart-discount-amt">-$0</span>
+                    </div>
+                    <div class="flex justify-between items-center mb-3 pt-2 border-t border-gray-100">
+                        <span class="text-lg font-bold text-gray-900">Total a pagar</span>
+                        <span id="cart-total" class="text-2xl font-black text-[#9b111e]">$0</span>
+                    </div>
+                    
+                    <div class="bg-yellow-50 rounded-lg p-2 mb-3 text-center flex items-center justify-center gap-2 border border-yellow-100">
+                        <i class="ph-fill ph-star text-[#f5c518] text-lg"></i>
+                        <span class="text-xs text-yellow-800 font-medium">Ganarás <span id="chk-earn-points" class="font-bold text-yellow-900">0 pts</span> con esta compra</span>
+                    </div>
+                    
+                    <button type="button" onclick="submitOrder()" class="w-full bg-gradient-to-r from-[#9b111e] to-[#7a0d0d] text-white py-3.5 rounded-xl font-bold text-lg hover:shadow-lg transition-all flex items-center justify-center gap-2">
+                        Confirmar Pedido <i class="ph-fill ph-paper-plane-tilt text-xl"></i>
+                    </button>
+                </div>
+            </div>
+        </div>
+
+        <div id="success-view" class="view-section hidden flex-1 flex flex-col items-center justify-center p-6 bg-[#9b111e] text-white text-center">
+            <i class="ph-fill ph-check-circle text-7xl text-[#f5c518] mb-6 animate-bounce"></i>
+            <h2 class="text-3xl font-bold mb-2">¡Pedido Confirmado!</h2>
+            <p id="success-msg" class="opacity-90 mb-8">Preparando tus productos.</p>
+            
+            <div id="success-points-box" class="bg-white/10 p-6 rounded-2xl w-full max-w-xs mb-8 border border-white/20 shadow-lg">
+                <i class="ph-fill ph-star text-4xl text-[#f5c518] mx-auto mb-3 block"></i>
+                <h3 class="font-bold text-lg text-[#f5c518]">¡Sumaste Puntos!</h3>
+                <p class="text-sm opacity-90 mt-1">Has ganado <span id="earned-points" class="font-bold">0 pts</span> con esta compra.</p>
+            </div>
+            <button onclick="resetApp()" class="bg-white text-[#9b111e] font-bold py-3 px-8 rounded-full shadow-lg hover:bg-gray-100 transition">
+                Volver al inicio
+            </button>
+        </div>
+
+        <div id="bottom-nav" class="absolute bottom-0 w-full bg-[#111111] text-gray-400 flex justify-around items-center py-3 px-2 pb-6 rounded-t-2xl z-20 shadow-[0_-5px_20px_rgba(0,0,0,0.15)]">
+            <button onclick="changeView('home')" class="flex flex-col items-center gap-1 text-white">
+                <i class="ph-fill ph-house text-2xl"></i>
+                <span class="text-[10px] font-medium">Inicio</span>
+            </button>
+            <button onclick="changeView('home')" class="flex flex-col items-center gap-1 hover:text-white transition">
+                <i class="ph ph-pizza text-2xl"></i>
+                <span class="text-[10px] font-medium">Menú</span>
+            </button>
+            <button onclick="changeView('cart')" class="flex flex-col items-center gap-1 hover:text-white transition relative">
+                <div class="relative">
+                    <i class="ph ph-shopping-cart text-2xl"></i>
+                    <span id="cart-badge" class="hidden absolute -top-1 -right-2 bg-[#f5c518] text-black text-[10px] font-bold w-4 h-4 flex items-center justify-center rounded-full">0</span>
+                </div>
+                <span class="text-[10px] font-medium">Carrito</span>
+            </button>
+            <button onclick="openAuthModal()" class="flex flex-col items-center gap-1 text-[#f5c518]">
+                <i class="ph-fill ph-star text-2xl"></i>
+                <span class="text-[10px] font-medium">Club</span>
+            </button>
+        </div>
+
+        <div id="auth-modal" class="hidden absolute inset-0 bg-black/60 z-50 flex items-center justify-center p-4 backdrop-blur-sm">
+            <div class="bg-white rounded-2xl p-6 w-full max-w-sm text-left shadow-2xl animate-fade-in-up flex flex-col relative max-h-[85vh] overflow-y-auto">
+                <button onclick="closeAuthModal()" class="absolute top-4 right-4 text-gray-400 hover:text-gray-600 p-1 bg-gray-100 rounded-full">
+                    <i class="ph ph-x text-xl"></i>
+                </button>
+                
+                <div id="auth-unregistered" class="space-y-4">
+                    <div class="text-center">
+                        <div class="w-12 h-12 bg-[#9b111e] rounded-full flex items-center justify-center text-white font-serif italic text-2xl border-2 border-[#f5c518] mx-auto mb-2">Lp</div>
+                        <h3 class="text-xl font-bold text-[#9b111e]">Club Lpecolia</h3>
+                        <p class="text-xs text-gray-500">Únete para acumular puntos y canjear premios irresistibles.</p>
+                    </div>
+                    <div class="flex border-b border-gray-100">
+                        <button onclick="setAuthTab('register')" id="tab-register-btn" class="flex-1 pb-2 text-center text-sm font-bold border-b-2 border-[#9b111e] text-[#9b111e]">Registrarse</button>
+                        <button onclick="setAuthTab('login')" id="tab-login-btn" class="flex-1 pb-2 text-center text-sm font-bold border-b-2 border-transparent text-gray-400">Tengo Cuenta</button>
+                    </div>
+                    <form id="form-register" onsubmit="handleRegister(event)" class="space-y-3">
+                        <div>
+                            <label class="block text-xs font-bold text-gray-600 mb-1">Nombre Completo</label>
+                            <input type="text" id="reg-name" placeholder="Ej. Juan Pérez" class="w-full bg-gray-50 border border-gray-200 rounded-lg p-2.5 text-sm focus:outline-none focus:border-[#9b111e]" required>
+                        </div>
+                        <div>
+                            <label class="block text-xs font-bold text-gray-600 mb-1">WhatsApp / Teléfono</label>
+                            <input type="tel" id="reg-phone" placeholder="Ej. 11 2345-6789" class="w-full bg-gray-50 border border-gray-200 rounded-lg p-2.5 text-sm focus:outline-none focus:border-[#9b111e]" required>
+                        </div>
+                        <p class="text-[10px] text-gray-400 leading-normal">Registrándote aceptas unirte de manera gratuita.</p>
+                        <button type="submit" class="w-full bg-[#9b111e] text-white font-bold py-3 rounded-xl mt-2 hover:bg-[#850b0b] transition text-sm flex items-center justify-center gap-2">
+                            <span>Registrarme y acceder</span>
+                        </button>
+                    </form>
+                    <form id="form-login" onsubmit="handleLogin(event)" class="space-y-3 hidden">
+                        <div>
+                            <label class="block text-xs font-bold text-gray-600 mb-1">Ingresa tu Nombre de Registro</label>
+                            <input type="text" id="login-name" placeholder="Ej. Juan Pérez" class="w-full bg-gray-50 border border-gray-200 rounded-lg p-2.5 text-sm focus:outline-none focus:border-[#9b111e]" required>
+                        </div>
+                        <p class="text-[10px] text-gray-400">Recuperaremos tus puntos automáticamente buscando tu nombre en nuestro sistema.</p>
+                        <button type="submit" id="login-submit-btn" class="w-full bg-[#9b111e] text-white font-bold py-3 rounded-xl mt-2 hover:bg-[#850b0b] transition text-sm flex items-center justify-center gap-2">
+                            <span>Iniciar Sesión</span>
+                        </button>
+                    </form>
+                </div>
+                <div id="auth-registered" class="space-y-4 hidden text-center">
+                    <div class="w-16 h-16 bg-gradient-to-tr from-[#9b111e] to-[#7a0d0d] rounded-full flex items-center justify-center text-white text-2xl font-bold mx-auto shadow-md">
+                        <i class="ph ph-user"></i>
+                    </div>
+                    <div>
+                        <h3 id="profile-name" class="text-lg font-bold text-gray-800">Nombre de Usuario</h3>
+                        <p class="text-xs text-gray-500">Miembro VIP Club Lpecolia</p>
+                    </div>
+                    <div class="bg-gray-50 p-4 rounded-xl border border-gray-100 flex justify-between items-center text-left">
+                        <div>
+                            <span class="text-[10px] text-gray-400 block uppercase font-bold tracking-wider">Mis Puntos</span>
+                            <span id="profile-points" class="text-2xl font-extrabold text-[#9b111e]">0 pts</span>
+                        </div>
+                        <div class="w-10 h-10 bg-[#f5c518]/15 rounded-full flex items-center justify-center text-[#f5c518]">
+                            <i class="ph-fill ph-star text-xl"></i>
+                        </div>
+                    </div>
+                    <div class="pt-4 border-t border-gray-100 flex flex-col gap-2">
+                        <button onclick="closeAuthModal()" class="w-full bg-[#9b111e] text-white font-bold py-2.5 rounded-xl text-sm hover:bg-[#850b0b]">
+                            Volver al Menú
+                        </button>
+                        <button onclick="handleLogout()" class="w-full text-xs text-gray-400 hover:text-red-500 py-2 transition font-medium">
+                            Cerrar Sesión
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div id="customize-modal" class="hidden absolute inset-0 bg-black/60 z-50 flex items-center justify-center p-4 backdrop-blur-sm">
+            <div class="bg-white rounded-2xl p-6 w-full max-w-sm text-left shadow-2xl animate-fade-in-up flex flex-col relative max-h-[85vh]">
+                <div class="flex justify-between items-center border-b border-gray-100 pb-3 mb-4">
+                    <h3 class="font-bold text-lg text-gray-800" id="cust-name">Personalizar Pizza</h3>
+                    <button onclick="closeCustomizeModal()" class="text-gray-400 hover:text-gray-600 p-1 bg-gray-100 rounded-full">
+                        <i class="ph ph-x text-xl"></i>
+                    </button>
+                </div>
+                
+                <div class="overflow-y-auto pr-2 hide-scrollbar flex-1 mb-4">
+                    <div class="mb-5">
+                        <h4 class="font-bold text-sm text-[#9b111e] flex items-center gap-1 mb-2">
+                            <i class="ph-fill ph-plus-circle"></i> Agregar Extras
+                        </h4>
+                        <div id="extras-list" class="space-y-2">
+                            </div>
+                    </div>
+                    
+                    <div id="removables-section">
+                        <h4 class="font-bold text-sm text-gray-600 flex items-center gap-1 mb-2">
+                            <i class="ph-fill ph-minus-circle"></i> Quitar Ingredientes
+                        </h4>
+                        <div id="removed-list" class="space-y-2">
+                            </div>
+                    </div>
+                </div>
+                
+                <div class="pt-4 border-t border-gray-100">
+                    <button onclick="confirmCustomization()" class="w-full bg-[#9b111e] text-white font-bold py-3 px-4 rounded-xl shadow-md hover:bg-[#850b0b] transition flex justify-between items-center">
+                        <span>Agregar al Carrito</span>
+                        <span id="cust-total-price" class="bg-white/20 px-2 py-1 rounded text-sm">$ 0</span>
+                    </button>
+                </div>
+            </div>
+        </div>
+
+        <div id="modal-container" class="hidden absolute inset-0 bg-black/60 z-50 flex items-center justify-center p-4 backdrop-blur-sm">
+            <div class="bg-white rounded-2xl p-6 w-full max-w-xs text-center shadow-2xl animate-fade-in-up">
+                <i class="ph-fill ph-info text-4xl text-[#9b111e] mb-3"></i>
+                <p id="modal-text" class="text-gray-800 font-medium mb-6"></p>
+                <button onclick="closeModal()" class="w-full bg-[#9b111e] text-white font-bold py-3 rounded-xl">Entendido</button>
+            </div>
+        </div>
+
+        <div id="toast" class="hidden absolute top-4 left-1/2 -translate-x-1/2 bg-gray-800 text-white text-sm font-medium py-2 px-4 rounded-full shadow-lg z-50 flex items-center gap-2">
+            <i class="ph-fill ph-check-circle text-green-400"></i>
+            <span id="toast-text"></span>
+        </div>
+    </div>
+
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+
+    <script type="module">
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+        import { getFirestore, collection, doc, setDoc, addDoc, onSnapshot, getDoc } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+      
+        const firebaseConfig = {
+          apiKey: "AIzaSyD4-7SWBwi18FL_DaPOolwFu67BeGY81Aw",
+          authDomain: "pizzew-210b6.firebaseapp.com",
+          databaseURL: "https://pizzew-210b6-default-rtdb.firebaseio.com",
+          projectId: "pizzew-210b6",
+          storageBucket: "pizzew-210b6.firebasestorage.app",
+          messagingSenderId: "182785946667",
+          appId: "1:182785946667:web:cfeb6f80149d39dab0e66e"
+        };
+      
+        const app = initializeApp(firebaseConfig);
+        const db = getFirestore(app);
+      
+        window.db = db;
+        window.fsCollections = { collection, doc, setDoc, addDoc, onSnapshot, getDoc };
+        
+        startLiveMenuSync();
+    </script>
+
+    <script>
+        let MENU_ITEMS = [];
+        let BENEFITS = [];
+        let cart = [];
+        let points = 0; 
+        let discount = 0; 
+        
+        let activeCouponsList = [];
+        let validCoupons = [];
+        let appliedCoupon = null;
+        
+        let registeredUsedCoupons = []; 
+        let sessionUsedCoupons = []; 
+        
+        let currentDeliveryType = 'domicilio'; 
+        let currentPaymentMethod = 'efectivo'; 
+
+        // Variables de Mapa GPS
+        let mapInstance = null;
+        let mapMarker = null;
+        let gpsLat = null;
+        let gpsLng = null;
+
+        // Variables de Registro
+        let isRegistered = false;
+        let registeredClientName = '';
+        let registeredClientId = '';
+        let registeredClientPhone = ''; 
+        
+        // Variables Dinámicas Configurables desde el Administrador
+        let DELIVERY_FEE = 1200;
+        let POINTS_RATE = 1;
+
+        const INGREDIENTS_BY_PRODUCT = {
+            'muzzarella': ['Muzzarella', 'Salsa de Tomate', 'Aceitunas', 'Orégano'],
+            'fugazzeta': ['Muzzarella', 'Cebolla', 'Orégano'],
+            'napolitana': ['Muzzarella', 'Rodajas de Tomate', 'Ajo', 'Perejil', 'Aceitunas'],
+            'calabresa': ['Muzzarella', 'Longaniza Calabresa', 'Aceitunas'],
+            'especial': ['Muzzarella', 'Jamón Cocido', 'Morrones', 'Huevo Duro', 'Aceitunas'],
+            'cuatro_quesos': ['Muzzarella', 'Roquefort', 'Provolone', 'Parmesano'],
+            'rucula': ['Muzzarella', 'Rúcula Fresca', 'Jamón Crudo', 'Parmesano Rallado']
+        };
+
+        const ALL_AVAILABLE_EXTRAS = [
+            { id: 'ext-pepp', name: 'Pepperoni', price: 800 },
+            { id: 'ext-champ', name: 'Champiñones', price: 600 },
+            { id: 'ext-tocino', name: 'Tocino', price: 700 },
+            { id: 'ext-queso', name: 'Doble Queso', price: 500 },
+            { id: 'ext-morron', name: 'Morrón extra', price: 400 },
+            { id: 'ext-cebolla', name: 'Cebolla caramelizada', price: 350 },
+            { id: 'ext-huevo', name: 'Huevo picado', price: 300 }
+        ];
+
+        let currentCustomizeProduct = null;
+        let currentSelectedExtras = [];
+        let currentSelectedRemoved = [];
+
+        const formatPrice = (price) => `$ ${price.toLocaleString('es-AR')}`;
+
+        function showToast(msg) {
+            const toast = document.getElementById('toast');
+            document.getElementById('toast-text').innerText = msg;
+            toast.classList.remove('hidden');
+            setTimeout(() => { toast.classList.add('hidden'); }, 3000);
+        }
+
+        function showModal(msg) {
+            document.getElementById('modal-text').innerText = msg;
+            document.getElementById('modal-container').classList.remove('hidden');
+        }
+
+        function closeModal() {
+            document.getElementById('modal-container').classList.add('hidden');
+        }
+
+        /* ====== LOGICA DE MAPA GPS ====== */
+        function toggleMap() {
+            const mapWrapper = document.getElementById('map-wrapper');
+            if (mapWrapper.classList.contains('hidden')) {
+                mapWrapper.classList.remove('hidden');
+                mapWrapper.classList.add('flex');
+                setTimeout(() => { initMap(); }, 100);
+            } else {
+                mapWrapper.classList.add('hidden');
+                mapWrapper.classList.remove('flex');
+            }
+        }
+
+        function initMap() {
+            if (mapInstance !== null) {
+                mapInstance.invalidateSize();
+                return getGPSLocation();
+            }
+
+            const DefaultIcon = L.icon({
+                iconUrl: 'https://unpkg.com/leaflet@1.9.4/dist/images/marker-icon.png',
+                iconRetinaUrl: 'https://unpkg.com/leaflet@1.9.4/dist/images/marker-icon-2x.png',
+                shadowUrl: 'https://unpkg.com/leaflet@1.9.4/dist/images/marker-shadow.png',
+                iconSize: [25, 41],
+                iconAnchor: [12, 41],
+                popupAnchor: [1, -34],
+                shadowSize: [41, 41]
+            });
+            L.Marker.prototype.options.icon = DefaultIcon;
+
+            mapInstance = L.map('delivery-map').setView([-34.6037, -58.3816], 13);
+            L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+                attribution: '© OpenStreetMap',
+                maxZoom: 19
+            }).addTo(mapInstance);
+
+            mapMarker = L.marker([-34.6037, -58.3816], { draggable: true }).addTo(mapInstance);
+            mapMarker.on('dragend', function(e) {
+                const position = mapMarker.getLatLng();
+                gpsLat = position.lat;
+                gpsLng = position.lng;
+            });
+            mapInstance.on('click', function(e) {
+                mapMarker.setLatLng(e.latlng);
+                gpsLat = e.latlng.lat;
+                gpsLng = e.latlng.lng;
+            });
+
+            getGPSLocation();
+        }
+
+        function getGPSLocation() {
+            if (navigator.geolocation) {
+                showToast("📍 Buscando tu ubicación...");
+                navigator.geolocation.getCurrentPosition(
+                    (position) => {
+                        gpsLat = position.coords.latitude;
+                        gpsLng = position.coords.longitude;
+                        
+                        const newLatLng = new L.LatLng(gpsLat, gpsLng);
+                        mapInstance.setView(newLatLng, 16);
+                        mapMarker.setLatLng(newLatLng);
+                        
+                        showToast("Ubicación encontrada. Puedes ajustar el marcador.");
+                        
+                        const addressInput = document.getElementById('client-address');
+                        if(!addressInput.value.trim()){
+                            addressInput.value = "Ubicación fijada en el mapa";
+                        }
+                    },
+                    (error) => {
+                        console.warn("GPS Error:", error);
+                        showModal("No pudimos obtener tu ubicación automáticamente. Por favor, arrastra el marcador en el mapa hasta tu casa.");
+                    },
+                    { enableHighAccuracy: true, timeout: 10000, maximumAge: 0 }
+                );
+            } else {
+                showModal("Tu navegador no soporta geolocalización.");
+            }
+        }
+
+        // Sincronizar configuración general
+        function startLiveMenuSync() {
+            const db = window.db;
+            const { collection, doc, onSnapshot } = window.fsCollections;
+            if(!db) {
+                setTimeout(startLiveMenuSync, 500);
+                return;
+            }
+
+            onSnapshot(doc(db, "configuracion", "general"), (docSnap) => {
+                if (docSnap.exists()) {
+                    const data = docSnap.data();
+                    DELIVERY_FEE = data.costoEnvio !== undefined ? data.costoEnvio : 1200;
+                    POINTS_RATE = data.tasaPuntos !== undefined ? data.tasaPuntos : 1;
+                    updateTotals();
+                }
+            });
+
+            onSnapshot(collection(db, "menu"), (snapshot) => {
+                MENU_ITEMS = [];
+                snapshot.forEach(doc => { MENU_ITEMS.push({ id: doc.id, ...doc.data() }); });
+                renderMenu();
+            });
+
+            onSnapshot(collection(db, "beneficios"), (snapshot) => {
+                BENEFITS = [];
+                snapshot.forEach(doc => { BENEFITS.push({ id: doc.id, ...doc.data() }); });
+                renderBenefits();
+            });
+
+            onSnapshot(collection(db, "cupones"), (snapshot) => {
+                activeCouponsList = [];
+                snapshot.forEach(doc => { activeCouponsList.push({ id: doc.id, ...doc.data() }); });
+                updateValidCoupons();
+            });
+        }
+
+        function renderMenu() {
+            const hour = new Date().getHours();
+            const isDayTime = hour >= 6 && hour < 18;
+            
+            const titleEl = document.getElementById('ui-menu-title');
+            titleEl.innerHTML = isDayTime 
+                ? '<i class="ph ph-clock text-blue-500 text-xl"></i> Menú de Día'
+                : '<i class="ph-fill ph-star text-indigo-500 text-xl"></i> Menú de Noche';
+
+            const container = document.getElementById('menu-container');
+            container.innerHTML = '';
+
+            if(MENU_ITEMS.length === 0) {
+                container.innerHTML = `<p class="text-center py-6 text-xs text-gray-400 italic">El catálogo se encuentra en actualización...</p>`;
+                return;
+            }
+
+            MENU_ITEMS.forEach(item => {
+                if (item.type === 'always' || (isDayTime ? item.type === 'day' : item.type === 'night')) {
+                    container.innerHTML += `
+                        <div class="bg-white p-2 rounded-xl flex items-center gap-3 shadow-sm border border-gray-100">
+                            <img src="${item.img}" alt="${item.name}" class="w-20 h-20 rounded-lg object-cover" onerror="this.src='https://placehold.co/150x150/9b111e/ffffff?text=Lpecolia'" />
+                            <div class="flex-1">
+                                <h4 class="font-bold text-sm text-gray-800">${item.name}</h4>
+                                <p class="text-[11px] text-gray-500 leading-tight my-1">${item.desc}</p>
+                                <div class="flex justify-between items-center mt-1">
+                                    <span class="font-bold text-[#9b111e] text-sm">${formatPrice(item.price)}</span>
+                                    <button onclick="openCustomizeModal('${item.id}')" class="w-6 h-6 bg-[#f5c518] text-white rounded-full flex items-center justify-center hover:bg-yellow-500 transition">
+                                        <i class="ph ph-plus"></i>
+                                    </button>
+                                </div>
+                            </div>
+                        </div>
+                    `;
+                }
+            });
+        }
+
+        function openCustomizeModal(productId) {
+            const product = MENU_ITEMS.find(p => p.id === productId);
+            if(!product) return;
+            
+            currentCustomizeProduct = product;
+            currentSelectedExtras = [];
+            currentSelectedRemoved = [];
+            
+            document.getElementById('cust-name').innerText = product.name;
+            updateCustomizePrice();
+            
+            let removablesForThisProduct = [];
+            const key = product.id.toLowerCase().replace(/\s+/g, '_');
+            if (INGREDIENTS_BY_PRODUCT[key]) {
+                removablesForThisProduct = INGREDIENTS_BY_PRODUCT[key];
+            } else {
+                const descClean = product.desc.replace(/con\s+/i, '').replace(/y\s+/i, '');
+                const words = descClean.split(/,\s*|\s+y\s+/i);
+                words.forEach(word => {
+                    const cleanWord = word.trim().charAt(0).toUpperCase() + word.trim().slice(1);
+                    if (cleanWord.length > 3 && !['Salsa', 'Queso', 'Para', 'Ideal', 'Especial', 'Deliciosa', 'Pizzas'].includes(cleanWord)) {
+                        removablesForThisProduct.push(cleanWord);
+                    }
+                });
+            }
+
+            if (removablesForThisProduct.length === 0) {
+                removablesForThisProduct = ['Muzzarella', 'Salsa de Tomate', 'Aceitunas', 'Orégano'];
+            }
+
+            const removedListContainer = document.getElementById('removed-list');
+            const removablesSection = document.getElementById('removables-section');
+
+            if (removablesForThisProduct.length > 0) {
+                removablesSection.classList.remove('hidden');
+                removedListContainer.innerHTML = removablesForThisProduct.map((ing, index) => `
+                    <label class="flex items-center gap-3 bg-gray-50 p-3 rounded-lg border border-gray-200 cursor-pointer hover:bg-gray-100 transition">
+                        <input type="checkbox" value="sin-${ing.toLowerCase()}" onchange="toggleRemoved('Sin ${ing}', this.checked)" class="w-4 h-4 text-red-500 rounded focus:ring-red-500">
+                        <span class="text-xs font-medium text-gray-700">Sin ${ing}</span>
+                    </label>
+                `).join('');
+            } else {
+                removablesSection.classList.add('hidden');
+            }
+
+            const normalizedRemovables = removablesForThisProduct.map(r => r.toLowerCase());
+            const filteredExtras = ALL_AVAILABLE_EXTRAS.filter(ext => {
+                return !normalizedRemovables.some(rem => rem.includes(ext.name.toLowerCase().split(' ')[0]));
+            });
+
+            const extrasToShow = filteredExtras.length >= 3 ? filteredExtras : ALL_AVAILABLE_EXTRAS.slice(0, 4);
+
+            document.getElementById('extras-list').innerHTML = extrasToShow.map(ext => `
+                <label class="flex justify-between items-center bg-gray-50 p-3 rounded-lg border border-gray-200 cursor-pointer hover:bg-gray-100 transition">
+                    <div class="flex items-center gap-3">
+                        <input type="checkbox" value="${ext.id}" onchange="toggleExtra('${ext.id}', this.checked)" class="w-4 h-4 text-[#9b111e] rounded focus:ring-[#9b111e]">
+                        <span class="text-xs font-bold text-gray-700">${ext.name}</span>
+                    </div>
+                    <span class="text-xs font-bold text-[#9b111e]">+${formatPrice(ext.price)}</span>
+                </label>
+            `).join('');
+
+            document.getElementById('customize-modal').classList.remove('hidden');
+        }
+
+        function closeCustomizeModal() { document.getElementById('customize-modal').classList.add('hidden'); }
+
+        function toggleExtra(id) {
+            const extra = ALL_AVAILABLE_EXTRAS.find(e => e.id === id);
+            if (!extra) return;
+            const index = currentSelectedExtras.findIndex(e => e.id === id);
+            if (index > -1) currentSelectedExtras.splice(index, 1);
+            else currentSelectedExtras.push(extra);
+            updateCustomizePrice();
+        }
+
+        function toggleRemoved(name, isChecked) {
+            if (isChecked) currentSelectedRemoved.push(name);
+            else currentSelectedRemoved = currentSelectedRemoved.filter(r => r !== name);
+        }
+
+        function updateCustomizePrice() {
+            let total = currentCustomizeProduct.price;
+            currentSelectedExtras.forEach(e => total += e.price);
+            document.getElementById('cust-total-price').innerText = formatPrice(total);
+        }
+
+        function confirmCustomization() {
+            let finalPrice = currentCustomizeProduct.price;
+            currentSelectedExtras.forEach(e => finalPrice += e.price);
+            
+            const extrasKey = currentSelectedExtras.map(e => e.id).sort().join(',');
+            const removedKey = currentSelectedRemoved.sort().join(',');
+            const cartItemId = `${currentCustomizeProduct.id}_${extrasKey}_${removedKey}`;
+
+            const existing = cart.find(item => item.cartItemId === cartItemId);
+            if (existing) {
+                existing.qty += 1;
+            } else {
+                cart.push({ 
+                    cartItemId: cartItemId, 
+                    id: currentCustomizeProduct.id,
+                    name: currentCustomizeProduct.name, 
+                    price: finalPrice, 
+                    qty: 1,
+                    extras: [...currentSelectedExtras],
+                    removed: [...currentSelectedRemoved].map(r => ({ name: r }))
+                });
+            }
+            
+            showToast(`${currentCustomizeProduct.name} agregada`);
+            closeCustomizeModal();
+            updateCartUI();
+        }
+
+        function updateValidCoupons() {
+            validCoupons = activeCouponsList.filter(c => {
+                if (isRegistered && registeredUsedCoupons.includes(c.id)) return false;
+                if (!isRegistered && sessionUsedCoupons.includes(c.id)) return false;
+
+                if (!c.clienteId) return true;
+                if (isRegistered && c.clienteId === registeredClientId) return true;
+                return false;
+            });
+
+            validCoupons.sort((a, b) => {
+                if (a.clienteId && !b.clienteId) return -1;
+                if (!a.clienteId && b.clienteId) return 1;
+                return 0;
+            });
+
+            renderCouponsUI();
+        }
+
+        function renderCouponsUI() {
+            const listContainer = document.getElementById('coupon-list-container');
+            const emptyBox = document.getElementById('coupon-empty-box');
+
+            if(validCoupons.length > 0) {
+                listContainer.innerHTML = validCoupons.map(coupon => {
+                    const isExclusive = !!coupon.clienteId;
+                    const badgeHtml = isExclusive 
+                        ? `<span class="bg-blue-100 text-blue-800 text-[9px] px-2 py-0.5 rounded-full font-bold shadow-sm inline-block mt-1">Exclusivo para ti</span>` 
+                        : '';
+                    
+                    const isApplied = appliedCoupon && appliedCoupon.id === coupon.id;
+                    const btnClass = isApplied 
+                        ? "bg-green-600 text-white hover:bg-green-700" 
+                        : "bg-[#9b111e] text-white hover:bg-[#7a0d0d]";
+                    const btnText = isApplied ? 'Aplicado <i class="ph ph-check font-bold"></i>' : 'Usar <i class="ph ph-caret-right font-bold"></i>';
+                    const borderClass = isApplied ? 'border-green-400' : 'border-red-100';
+                    const iconBg = isApplied ? 'bg-green-600 shadow-[0_0_0_2px_#16a34a]' : 'bg-[#9b111e] shadow-[0_0_0_2px_#9b111e]';
+                    const titleColor = isApplied ? 'text-green-600' : 'text-[#9b111e]';
+
+                    return `
+                    <div class="bg-white rounded-xl border ${borderClass} p-4 shadow-sm flex items-center justify-between relative overflow-hidden transition-all duration-300">
+                        <div class="flex items-center gap-4">
+                            <div class="${iconBg} w-14 h-14 min-w-[56px] rounded-lg flex items-center justify-center border border-dashed border-white text-white font-serif italic text-2xl transition-colors">Lp</div>
+                            <div>
+                                <p class="text-xs ${titleColor} font-bold uppercase tracking-wider mb-1">Cupón disponible</p>
+                                <p class="text-xl font-bold leading-none mb-1">${coupon.code}</p>
+                                <div class="text-[10px] text-gray-500 flex flex-col items-start">
+                                    <span>${coupon.desc}</span>
+                                    ${badgeHtml}
+                                </div>
+                            </div>
+                        </div>
+                        <button onclick="applyCoupon('${coupon.id}')" class="${btnClass} text-xs font-bold py-2 px-3 rounded-lg flex items-center gap-1 transition-colors ml-2 whitespace-nowrap">
+                            ${btnText}
+                        </button>
+                    </div>`;
+                }).join('');
+                
+                listContainer.classList.remove('hidden');
+                emptyBox.classList.add('hidden');
+            } else {
+                listContainer.innerHTML = '';
+                listContainer.classList.add('hidden');
+                emptyBox.classList.remove('hidden');
+            }
+        }
+
+        function applyCoupon(couponId) {
+            const couponToApply = validCoupons.find(c => c.id === couponId);
+            if (!couponToApply) return;
+
+            if (discount === 0) {
+                discount = couponToApply.pct;
+                appliedCoupon = couponToApply;
+                showToast(`¡Cupón de descuento aplicado con éxito!`);
+                updateCartUI();
+                renderCouponsUI(); 
+            } else {
+                if (appliedCoupon && appliedCoupon.id === couponId) {
+                    showToast("Este cupón ya está aplicado en tu carrito.");
+                } else {
+                    showToast("Ya tienes un descuento activo. Termina este pedido primero.");
+                }
+            }
+        }
+
+        function renderBenefits() {
+            const container = document.getElementById('benefits-container');
+            if(BENEFITS.length === 0) {
+                container.innerHTML = `<p class="text-xs text-gray-400 italic py-2">No hay premios habilitados hoy.</p>`;
+                return;
+            }
+            container.innerHTML = BENEFITS.map(ben => `
+                <button onclick="redeemBenefit('${ben.id}')" class="min-w-[140px] bg-white rounded-xl shadow-sm border border-gray-100 flex flex-col snap-start text-left relative overflow-hidden">
+                    <div class="h-24 w-full bg-gray-200">
+                        <img src="${ben.img}" class="w-full h-full object-cover" onerror="this.src='https://placehold.co/150x150/9b111e/ffffff?text=Premio'" />
+                    </div>
+                    <div class="absolute top-[76px] left-1/2 -translate-x-1/2 w-10 h-10 bg-[#f5c518] rounded-md flex items-center justify-center border-2 border-white text-white shadow-sm">
+                        <i class="ph ph-gift text-xl"></i>
+                    </div>
+                    <div class="pt-8 pb-3 px-3 text-center flex-1 flex flex-col justify-between">
+                        <span class="font-bold text-sm leading-tight text-gray-800">${ben.title}</span>
+                        <span class="text-xs text-gray-500 mt-1">
+                            ${ben.note ? `${ben.note} (${ben.points} pts)` : `Con ${ben.points} pts`}
+                        </span>
+                    </div>
+                </button>
+            `).join('');
+        }
+
+        function updatePointsUI() {
+            const cardInner = document.getElementById('points-card-inner');
+            const authDot = document.getElementById('auth-status-dot');
+
+            if (!cardInner) return;
+
+            if (isRegistered) {
+                authDot.className = "absolute top-0 right-0 w-2.5 h-2.5 bg-green-500 rounded-full border border-white animate-pulse";
+                const pct = Math.min((points / 1500) * 100, 100);
+                const missing = 1500 - points;
+                
+                cardInner.innerHTML = `
+                    <h2 class="text-lg font-medium opacity-90">Club Lpecolia</h2>
+                    <p class="text-xs opacity-80 mt-1">Bienvenido, <span class="font-bold text-[#f5c518]">${registeredClientName}</span></p>
+                    <div class="flex items-end gap-1 mt-1">
+                        <span id="ui-points" class="text-4xl font-bold tracking-tight">${points.toLocaleString('es-AR')}</span>
+                        <span class="text-xl font-medium mb-1">pts</span>
+                    </div>
+                    
+                    <div class="mt-4">
+                        <div class="w-full bg-black/20 h-2 rounded-full overflow-hidden">
+                            <div id="ui-points-bar" class="bg-[#f5c518] h-full rounded-full" style="width: ${pct}%"></div>
+                        </div>
+                        <p class="text-xs mt-2 opacity-80">Te faltan <span id="ui-points-missing" class="font-bold text-[#f5c518]">${missing > 0 ? missing : 0} pts</span> para tu próximo premio de 1500 pts</p>
+                    </div>
+                `;
+            } else {
+                authDot.className = "absolute top-0 right-0 w-2.5 h-2.5 bg-red-500 rounded-full border border-white";
+                cardInner.innerHTML = `
+                    <h2 class="text-lg font-bold text-[#f5c518]">Club Lpecolia</h2>
+                    <p class="text-xs opacity-90 mt-1 leading-normal">
+                        Regístrate gratis para acumular puntos en cada pedido y canjearlos por exquisitas pizzas gratis.
+                    </p>
+                    <button type="button" onclick="openAuthModal()" class="mt-4 bg-[#f5c518] text-gray-950 text-xs font-bold py-2 px-4 rounded-xl shadow hover:bg-yellow-400 transition w-full flex items-center justify-center gap-1.5 font-sans">
+                        <i class="ph ph-user-plus"></i> Registrarme / Iniciar Sesión
+                    </button>
+                `;
+            }
+        }
+
+        function updateCartQty(cartItemId, delta) {
+            const index = cart.findIndex(item => item.cartItemId === cartItemId);
+            if (index > -1) {
+                cart[index].qty += delta;
+                if (cart[index].qty <= 0) cart.splice(index, 1);
+            }
+            updateCartUI();
+        }
+
+        function redeemBenefit(benId) {
+            if (!isRegistered) {
+                showModal("¡Únete al Club! Regístrate o inicia sesión de forma gratuita para acumular puntos y canjear tus premios.");
+                return;
+            }
+
+            const ben = BENEFITS.find(b => b.id === benId);
+            if (!ben) return;
+
+            if (points >= ben.points) {
+                const rewardId = 'promo-reward-' + ben.id;
+                cart.push({ 
+                    cartItemId: rewardId, 
+                    id: rewardId, 
+                    name: `${ben.title} (Premio)`, 
+                    price: 0, 
+                    qty: 1,
+                    extras: [],
+                    removed: []
+                });
+                points -= ben.points;
+                showModal(`¡Canje exitoso! "${ben.title}" se sumó a tu carrito de compras por $0.`);
+                updatePointsUI();
+                updateCartUI();
+            } else {
+                showModal(`Te faltan ${ben.points - points} pts para obtener este premio.`);
+            }
+        }
+
+        function updateCartUI() {
+            const badge = document.getElementById('cart-badge');
+            const totalItems = cart.reduce((sum, item) => sum + item.qty, 0);
+
+            if (totalItems > 0) {
+                badge.innerText = totalItems;
+                badge.classList.remove('hidden');
+            } else {
+                badge.classList.add('hidden');
+            }
+
+            const container = document.getElementById('cart-items');
+            const emptyMsg = document.getElementById('empty-cart-msg');
+            const contentContainer = document.getElementById('cart-content-container');
+            const dataSection = document.getElementById('client-data-section');
+            const deliverySection = document.getElementById('delivery-section');
+            const paymentSection = document.getElementById('payment-section');
+            const stickyFooter = document.getElementById('cart-sticky-footer');
+
+            if (cart.length === 0) {
+                emptyMsg.classList.remove('hidden');
+                contentContainer.classList.add('hidden');
+                dataSection.classList.add('hidden');
+                deliverySection.classList.add('hidden');
+                paymentSection.classList.add('hidden');
+                stickyFooter.classList.add('hidden');
+            } else {
+                emptyMsg.classList.add('hidden');
+                contentContainer.classList.remove('hidden');
+                dataSection.classList.remove('hidden');
+                deliverySection.classList.remove('hidden');
+                paymentSection.classList.remove('hidden');
+                stickyFooter.classList.remove('hidden');
+                
+                container.innerHTML = cart.map(item => `
+                    <div class="flex flex-col py-3 border-b border-gray-100 last:border-0 relative">
+                        <div class="flex justify-between items-start">
+                            <div class="flex-1 min-w-0 pr-2">
+                                <h4 class="font-bold text-gray-900 truncate leading-tight">${item.name}</h4>
+                                ${item.extras && item.extras.length > 0 ? `<p class="text-[10px] text-green-600 font-medium mt-0.5">Con: ${item.extras.map(e => e.name).join(', ')}</p>` : ''}
+                                ${item.removed && item.removed.length > 0 ? `<p class="text-[10px] text-red-500 font-medium mt-0.5">Sin: ${item.removed.map(r => r.name).join(', ')}</p>` : ''}
+                            </div>
+                            <span class="font-bold text-gray-900">${formatPrice(item.price * item.qty)}</span>
+                        </div>
+                        <div class="flex items-center justify-between mt-2">
+                            <div class="flex items-center bg-gray-50 rounded-lg border border-gray-200">
+                                <button onclick="updateCartQty('${item.cartItemId}', -1)" class="w-8 h-8 flex items-center justify-center text-gray-500 hover:text-[#9b111e] transition-colors"><i class="ph ph-minus"></i></button>
+                                <span class="w-8 text-center font-bold text-sm text-gray-800">${item.qty}</span>
+                                <button onclick="updateCartQty('${item.cartItemId}', 1)" class="w-8 h-8 flex items-center justify-center text-gray-500 hover:text-[#9b111e] transition-colors"><i class="ph ph-plus"></i></button>
+                            </div>
+                            ${item.qty === 1 ? `<button onclick="updateCartQty('${item.cartItemId}', -1)" class="text-gray-300 hover:text-red-500 transition-colors p-1"><i class="ph ph-trash text-lg"></i></button>` : ''}
+                        </div>
+                    </div>
+                `).join('');
+            }
+            updateTotals();
+        }
+
+        function updateTotals() {
+            const subtotal = cart.reduce((sum, item) => sum + (item.price * item.qty), 0);
+            const discountAmt = (subtotal * discount) / 100;
+            const finalProductsTotal = subtotal - discountAmt;
+            const deliveryCost = currentDeliveryType === 'domicilio' ? DELIVERY_FEE : 0;
+            const total = finalProductsTotal + deliveryCost;
+
+            document.getElementById('cart-subtotal').innerText = formatPrice(subtotal);
+
+            const rowDesc = document.getElementById('cart-discount-row');
+            if (discount > 0 && subtotal > 0) {
+                document.getElementById('cart-discount-pct').innerText = discount;
+                document.getElementById('cart-discount-amt').innerText = `- ${formatPrice(discountAmt)}`;
+                rowDesc.classList.remove('hidden');
+                rowDesc.classList.add('flex');
+            } else {
+                rowDesc.classList.add('hidden');
+                rowDesc.classList.remove('flex');
+            }
+
+            document.getElementById('chk-delivery-fee').innerText = formatPrice(deliveryCost);
+            document.getElementById('cart-total').innerText = formatPrice(total);
+
+            // PUNTOS UI
+            const pointsEarned = Math.floor(finalProductsTotal * POINTS_RATE);
+            const earnDisplay = document.getElementById('chk-earn-points');
+            if(earnDisplay) {
+                earnDisplay.innerText = `${pointsEarned.toLocaleString('es-AR')} pts`;
+            }
+
+            calculateChange();
+        }
+
+        function changeView(viewName) {
+            document.querySelectorAll('.view-section').forEach(el => el.classList.add('hidden'));
+            
+            // Ya no hay 'checkout', usamos 'cart' para todo el formulario final
+            const targetView = viewName === 'checkout' ? 'cart' : viewName;
+            document.getElementById(`${targetView}-view`).classList.remove('hidden');
+            
+            const bottomNav = document.getElementById('bottom-nav');
+            if (targetView === 'home') {
+                bottomNav.classList.remove('hidden');
+                updateCartUI();
+            } else {
+                bottomNav.classList.add('hidden');
+            }
+
+            if(targetView === 'cart') updateTotals();
+        }
+
+        function setDeliveryType(type) {
+            currentDeliveryType = type;
+            const btnDomicilio = document.getElementById('btn-domicilio');
+            const btnSucursal = document.getElementById('btn-sucursal');
+            const addrCont = document.getElementById('address-container');
+            const chkDelRow = document.getElementById('chk-delivery-row');
+
+            if (type === 'domicilio') {
+                btnDomicilio.className = "py-2 px-4 rounded-lg font-bold text-sm transition-all shadow-sm bg-white text-gray-900";
+                btnSucursal.className = "py-2 px-4 rounded-lg font-bold text-sm transition-all text-gray-500 hover:text-gray-900";
+                addrCont.classList.remove('hidden');
+                chkDelRow.classList.remove('hidden');
+                chkDelRow.classList.add('flex');
+            } else {
+                btnSucursal.className = "py-2 px-4 rounded-lg font-bold text-sm transition-all shadow-sm bg-white text-gray-900";
+                btnDomicilio.className = "py-2 px-4 rounded-lg font-bold text-sm transition-all text-gray-500 hover:text-gray-900";
+                addrCont.classList.add('hidden');
+                chkDelRow.classList.add('hidden');
+                chkDelRow.classList.remove('flex');
+            }
+            updateTotals();
+        }
+
+        function setPaymentMethod(method) {
+            currentPaymentMethod = method;
+            const btnEfectivo = document.getElementById('btn-efectivo');
+            const btnTransferencia = document.getElementById('btn-transferencia');
+            const cashCont = document.getElementById('cash-container');
+
+            if (method === 'efectivo') {
+                btnEfectivo.className = "flex flex-col items-center justify-center py-3 px-2 rounded-xl border-2 border-[#9b111e] bg-[#9b111e]/10 text-[#9b111e] transition-all";
+                btnTransferencia.className = "flex flex-col items-center justify-center py-3 px-2 rounded-xl border-2 border-gray-100 bg-white text-gray-500 hover:border-gray-200 transition-all";
+                cashCont.classList.remove('hidden');
+            } else {
+                btnTransferencia.className = "flex flex-col items-center justify-center py-3 px-2 rounded-xl border-2 border-[#9b111e] bg-[#9b111e]/10 text-[#9b111e] transition-all";
+                btnEfectivo.className = "flex flex-col items-center justify-center py-3 px-2 rounded-xl border-2 border-gray-100 bg-white text-gray-500 hover:border-gray-200 transition-all";
+                cashCont.classList.add('hidden');
+            }
+        }
+
+        function calculateChange() {
+            const subtotal = cart.reduce((sum, item) => sum + (item.price * item.qty), 0);
+            const discountAmt = (subtotal * discount) / 100;
+            const deliveryCost = currentDeliveryType === 'domicilio' ? DELIVERY_FEE : 0;
+            const total = subtotal - discountAmt + deliveryCost;
+
+            const cashInput = document.getElementById('cash-amount').value;
+            const msgEl = document.getElementById('change-message');
+            const msgText = document.getElementById('change-text');
+
+            if (cashInput && parseInt(cashInput) >= total) {
+                msgText.innerText = `Su vuelto será de ${formatPrice(parseInt(cashInput) - total)}`;
+                msgEl.classList.remove('hidden');
+                msgEl.classList.add('flex');
+            } else {
+                msgEl.classList.add('hidden');
+                msgEl.classList.remove('flex');
+            }
+        }
+
+        function openAuthModal() {
+            const authModal = document.getElementById('auth-modal');
+            const unregisteredDiv = document.getElementById('auth-unregistered');
+            const registeredDiv = document.getElementById('auth-registered');
+
+            if (isRegistered) {
+                document.getElementById('profile-name').innerText = registeredClientName;
+                document.getElementById('profile-points').innerText = `${points.toLocaleString('es-AR')} pts`;
+                unregisteredDiv.classList.add('hidden');
+                registeredDiv.classList.remove('hidden');
+            } else {
+                unregisteredDiv.classList.remove('hidden');
+                registeredDiv.classList.add('hidden');
+                setAuthTab('register');
+            }
+            authModal.classList.remove('hidden');
+        }
+
+        function closeAuthModal() { document.getElementById('auth-modal').classList.add('hidden'); }
+
+        function setAuthTab(tab) {
+            const tabRegBtn = document.getElementById('tab-register-btn');
+            const tabLoginBtn = document.getElementById('tab-login-btn');
+            const formRegister = document.getElementById('form-register');
+            const formLogin = document.getElementById('form-login');
+
+            if (tab === 'register') {
+                tabRegBtn.className = "flex-1 pb-2 text-center text-sm font-bold border-b-2 border-[#9b111e] text-[#9b111e]";
+                tabLoginBtn.className = "flex-1 pb-2 text-center text-sm font-bold border-b-2 border-transparent text-gray-400";
+                formRegister.classList.remove('hidden');
+                formLogin.classList.add('hidden');
+            } else {
+                tabLoginBtn.className = "flex-1 pb-2 text-center text-sm font-bold border-b-2 border-[#9b111e] text-[#9b111e]";
+                tabRegBtn.className = "flex-1 pb-2 text-center text-sm font-bold border-b-2 border-transparent text-gray-400";
+                formRegister.classList.add('hidden');
+                formLogin.classList.remove('hidden');
+            }
+        }
+
+        async function handleRegister(event) {
+            event.preventDefault();
+            const name = document.getElementById('reg-name').value.trim();
+            const phone = document.getElementById('reg-phone').value.trim();
+
+            if (!name || !phone) return;
+
+            const db = window.db;
+            const { doc, setDoc } = window.fsCollections;
+
+            if (db) {
+                const clientFirebaseId = name.toLowerCase().replace(/\s+/g, '_');
+                try {
+                    points = 200; 
+                    registeredUsedCoupons = []; 
+                    
+                    await setDoc(doc(db, "clientes", clientFirebaseId), {
+                        nombre: name,
+                        telefono: phone,
+                        puntos: points,
+                        ultimaCompra: new Date().toISOString(),
+                        totalGastado: 0,
+                        cuponesUsados: registeredUsedCoupons
+                    });
+
+                    isRegistered = true;
+                    registeredClientName = name;
+                    registeredClientId = clientFirebaseId;
+                    registeredClientPhone = phone; 
+                    
+                    document.getElementById('client-name').value = name;
+                    document.getElementById('client-whatsapp').value = phone; 
+                    
+                    showToast("¡Bienvenido al Club! Ganaste 200 pts.");
+                    updatePointsUI();
+                    updateValidCoupons();
+                    openAuthModal();
+                } catch (e) {
+                    console.error("Error al registrar cliente:", e);
+                    showModal("Tuvimos un problema al registrarte. Reintenta.");
+                }
+            } else {
+                showModal("La base de datos se encuentra sincronizándose. Espera un segundo.");
+            }
+        }
+
+        async function handleLogin(event) {
+            event.preventDefault();
+            const loginName = document.getElementById('login-name').value.trim();
+            if (!loginName) return;
+
+            const db = window.db;
+            const { doc, getDoc } = window.fsCollections;
+
+            if (db) {
+                const clientFirebaseId = loginName.toLowerCase().replace(/\s+/g, '_');
+                const submitBtn = document.getElementById('login-submit-btn');
+                submitBtn.disabled = true;
+                submitBtn.innerHTML = `<span>Buscando cuenta...</span>`;
+
+                try {
+                    const clientDoc = await getDoc(doc(db, "clientes", clientFirebaseId));
+                    if (clientDoc.exists()) {
+                        const data = clientDoc.data();
+                        isRegistered = true;
+                        registeredClientName = data.nombre || loginName;
+                        registeredClientId = clientFirebaseId;
+                        points = data.puntos || 0;
+                        registeredUsedCoupons = data.cuponesUsados || []; 
+                        registeredClientPhone = data.telefono || ''; 
+                        
+                        document.getElementById('client-name').value = registeredClientName;
+                        document.getElementById('client-whatsapp').value = registeredClientPhone;
+                        
+                        showToast(`¡Hola de nuevo, ${registeredClientName}!`);
+                        updatePointsUI();
+                        updateValidCoupons(); 
+                        openAuthModal();
+                    } else {
+                        showModal(`No se encontró ninguna cuenta registrada con el nombre "${loginName}".`);
+                    }
+                } catch (e) {
+                    console.error("Error al iniciar sesión:", e);
+                    showModal("Tuvimos un problema con el servidor. Reintenta.");
+                } finally {
+                    submitBtn.disabled = false;
+                    submitBtn.innerHTML = `<span>Iniciar Sesión</span>`;
+                }
+            } else {
+                showModal("Sincronizando el sistema...");
+            }
+        }
+
+        function handleLogout() {
+            isRegistered = false;
+            registeredClientName = '';
+            registeredClientId = '';
+            registeredClientPhone = '';
+            points = 0;
+            registeredUsedCoupons = [];
+            appliedCoupon = null;
+            discount = 0; 
+            
+            document.getElementById('client-name').value = '';
+            document.getElementById('client-whatsapp').value = '';
+            
+            showToast("Sesión cerrada correctamente.");
+            updatePointsUI();
+            updateValidCoupons(); 
+            updateCartUI(); 
+            closeAuthModal();
+        }
+
+        function openAuthModalFromSuccess() {
+            changeView('home');
+            openAuthModal();
+        }
+
+        async function submitOrder() {
+            const name = document.getElementById('client-name').value;
+            const whatsapp = document.getElementById('client-whatsapp').value;
+            let address = document.getElementById('client-address').value;
+            const cashInput = document.getElementById('cash-amount').value;
+
+            if (cart.length === 0) return showModal("Tu carrito está vacío.");
+            if (!name.trim()) return showModal("Por favor ingresa tu nombre.");
+            if (!whatsapp.trim()) return showModal("Por favor ingresa tu número de WhatsApp para poder notificarte sobre tu pedido.");
+            
+            if (currentDeliveryType === 'domicilio') {
+                if (!address.trim() && gpsLat === null) {
+                    return showModal("Ingresa tu dirección o fíjala en el mapa para realizar el envío a domicilio.");
+                }
+            }
+            
+            const subtotal = cart.reduce((sum, item) => sum + (item.price * item.qty), 0);
+            const finalProductsTotal = subtotal - ((subtotal * discount) / 100);
+            const deliveryCostFinal = currentDeliveryType === 'domicilio' ? DELIVERY_FEE : 0;
+            const total = finalProductsTotal + deliveryCostFinal;
+
+            if (currentPaymentMethod === 'efectivo' && (!cashInput || parseInt(cashInput) < total)) {
+                return showModal(`El monto con el que pagas debe ser mayor o igual al total a pagar (${formatPrice(total)}).`);
+            }
+
+            const db = window.db;
+            const { collection, addDoc, doc, setDoc } = window.fsCollections;
+
+            let ubicacionMaps = null;
+            if (currentDeliveryType === 'domicilio' && gpsLat !== null && gpsLng !== null) {
+                ubicacionMaps = {
+                    latitud: gpsLat,
+                    longitud: gpsLng,
+                    enlaceMaps: `https://www.google.com/maps/search/?api=1&query=${gpsLat},${gpsLng}`
+                };
+            }
+
+            const pointsEarned = Math.floor(finalProductsTotal * POINTS_RATE);
+
+            const orderData = {
+                nombreCliente: name,
+                whatsapp: whatsapp,
+                fecha: new Date().toISOString(),
+                productos: cart.map(i => ({ 
+                    name: i.name, 
+                    qty: i.qty, 
+                    price: i.price,
+                    extras: i.extras && i.extras.length > 0 ? i.extras.map(e => e.name).join(', ') : 'Ninguno',
+                    removidos: i.removed && i.removed.length > 0 ? i.removed.map(r => r.name).join(', ') : 'Ninguno'
+                })),
+                tipoEntrega: currentDeliveryType,
+                direccion: currentDeliveryType === 'domicilio' ? address : 'Retira en Sucursal',
+                costoEnvio: deliveryCostFinal, 
+                ubicacionGPS: ubicacionMaps,
+                metodoPago: currentPaymentMethod,
+                pagaCon: currentPaymentMethod === 'efectivo' ? cashInput : 'N/A',
+                estado: 'pendiente', 
+                total: total
+            };
+
+            if (isRegistered) {
+                orderData.clientFirebaseId = registeredClientId;
+            }
+
+            try {
+                if (appliedCoupon) {
+                    if (isRegistered) registeredUsedCoupons.push(appliedCoupon.id);
+                    else sessionUsedCoupons.push(appliedCoupon.id);
+                }
+
+                await addDoc(collection(db, "pedidos"), orderData);
+                
+                if (isRegistered) {
+                    points += pointsEarned;
+                    await setDoc(doc(db, "clientes", registeredClientId), {
+                        nombre: name,
+                        telefono: whatsapp,
+                        puntos: points,
+                        ultimaCompra: new Date().toISOString(),
+                        totalGastado: finalProductsTotal,
+                        cuponesUsados: registeredUsedCoupons
+                    }, { merge: true });
+                }
+
+                document.getElementById('success-msg').innerText = `Preparando tus productos, ${name}. Nos comunicaremos al ${whatsapp} ante cualquier novedad.`;
+                
+                const pointsBox = document.getElementById('success-points-box');
+                if (isRegistered) {
+                    pointsBox.innerHTML = `
+                        <i class="ph-fill ph-star text-4xl text-[#f5c518] mx-auto mb-3 block"></i>
+                        <h3 class="font-bold text-lg text-[#f5c518]">¡Sumaste Puntos!</h3>
+                        <p class="text-sm opacity-90 mt-1">Has ganado <span id="earned-points" class="font-bold">${pointsEarned.toLocaleString('es-AR')} pts</span> con esta compra.</p>
+                    `;
+                } else {
+                    pointsBox.innerHTML = `
+                        <i class="ph ph-lock text-4xl text-[#f5c518] mx-auto mb-3 block"></i>
+                        <h3 class="font-bold text-lg text-[#f5c518]">¡Únete al Club!</h3>
+                        <p class="text-xs opacity-90 mt-1 leading-normal">Esta compra te habría sumado <span class="font-bold text-[#f5c518]">${pointsEarned.toLocaleString('es-AR')} pts</span>. Registra una cuenta gratis hoy mismo para acumular y ganar.</p>
+                        <button onclick="openAuthModalFromSuccess()" class="mt-3 bg-[#f5c518] text-[#9b111e] text-xs font-bold py-2 px-4 rounded-xl w-full flex items-center justify-center gap-1 hover:bg-yellow-400 transition shadow">
+                            <i class="ph ph-user-plus"></i> Registrarme ahora
+                        </button>
+                    `;
+                }
+
+                changeView('success');
+
+            } catch (error) {
+                console.error("Error al enviar pedido:", error);
+                showModal("Tuvimos un problema con el envío. Por favor, reintente.");
+            }
+        }
+
+        function resetApp() {
+            cart = [];
+            discount = 0;
+            appliedCoupon = null; 
+            
+            if (!isRegistered) {
+                document.getElementById('client-name').value = '';
+                document.getElementById('client-whatsapp').value = '';
+            }
+            
+            document.getElementById('client-address').value = '';
+            document.getElementById('cash-amount').value = '';
+            setDeliveryType('domicilio');
+            setPaymentMethod('efectivo');
+            
+            const mapWrapper = document.getElementById('map-wrapper');
+            if(mapWrapper){
+                mapWrapper.classList.add('hidden');
+                mapWrapper.classList.remove('flex');
+            }
+            gpsLat = null;
+            gpsLng = null;
+
+            updateValidCoupons(); 
+            updatePointsUI();
+            updateCartUI();
+            changeView('home');
+        }
+
+        window.onload = () => {
+            updatePointsUI();
+        };
+    </script>
+</body>
+</html>
